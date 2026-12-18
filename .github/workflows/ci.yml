@@ -73,6 +73,12 @@ jobs:
       - run: bun test
       - run: bun run build
 
+  push-service:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -f push/Dockerfile -t gauges-push:test .
+
   compose:
     runs-on: ubuntu-latest
     steps:

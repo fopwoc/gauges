@@ -2,6 +2,7 @@
   import { onMount, untrack } from 'svelte';
   import { Tween, prefersReducedMotion } from 'svelte/motion';
   import DeviceCard from '#lib/components/DeviceCard.svelte';
+  import PushAlerts from "#lib/components/PushAlerts.svelte";
   import MachineCardSkeleton from '#lib/components/MachineCardSkeleton.svelte';
   import { FleetSync } from '#lib/fleet/FleetSync.svelte.ts';
 
@@ -123,6 +124,7 @@
       </dl>
     </section>
 
+    <PushAlerts />
     {#if forceExpanded}
       <div class="view-policy" role="status">
         All machines are expanded by the <code>view=expanded</code> URL policy. Off-screen telemetry remains lazy.

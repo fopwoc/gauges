@@ -307,3 +307,39 @@ public and may reveal hostnames, IP addresses, kernel versions, utilization,
 and mount names. Bind/publish Gauges only on a trusted internal network or put
 your own authenticated reverse proxy in front of it. Gauges never executes
 commands on probes and exposes no control API.
+
+### Scheduled SMART self-tests on legacy two-bay QNAP
+
+The optional [Gauges SMART helper](deploy/qnap/gauges-smart) targets QTS with
+two SATA bays, md0 RAID1 and qsmartd. Install it as admin, mode 0700, in
+the admin-only /etc/config/gauges directory. Use one QTS cron entry and
+leave the built-in test schedules disabled to avoid competing requests.
+
+```cron
+15 3 * * * /etc/config/gauges/gauges-smart
+```
+
+Run with `--check` for a read-only decision. Each bay starts with an extended
+test, then short tests every seven days with an extended test every fourth
+week. Only one request per UTC day is issued. A busy or degraded md array,
+missing telemetry, either disk at 50 °C or above, or pending or offline
+uncorrectable sectors defer testing until the next night. The two
+`smart-bay-*` files record request dates per slot, not completion. Check
+results in QTS. The probe continues to collect attributes independently.
+
+## Optional LAN Web Push
+
+Use `ghcr.io/fopwoc/gauges-push` with the same release tag as the hub, or build
+from the repository root with `docker build -f push/Dockerfile -t gauges-push:lan .`.
+Mount a private writable directory at /data, set ORIGIN to the dashboard HTTPS
+origin and HUB_URL to the internal hub (default http://hub:8080). Keep the
+proxy LAN-only. Forward /api/v1/push and the console to the worker on port
+8081, other /api/* requests and /health to the hub. Protect the SQLite file
+containing subscription credentials and the VAPID identity.
+
+On iOS install the dashboard on the Home Screen, launch it and choose **Enable
+alerts**. Registration sends a test notification. Each browser subscribes
+independently. The worker polls every minute, sends changes in device and
+disk warnings, and retries failed deliveries. Notifications can arrive away
+from home, but opening the dashboard requires LAN access. This cannot detect
+an outage of the worker host itself.

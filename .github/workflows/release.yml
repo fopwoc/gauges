@@ -107,6 +107,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - image: gauges-push
+            context: .
+            file: ./push/Dockerfile
           - image: gauges-probe
             context: .
             file: ./probe/Dockerfile

@@ -21,3 +21,5 @@ console/package/
 .idea/
 .vscode/
 .DS_Store
+
+push/node_modules/
