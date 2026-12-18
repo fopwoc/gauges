@@ -1,0 +1,26 @@
+#!/bin/sh
+set -eu
+
+# Only systemd-selected whole disks may be queried. No arguments come from the probe.
+device=${1:?expected a disk name}
+case "$device" in
+    *[!a-z0-9]*) exit 2 ;;
+    sd[a-z]*|nvme[0-9]*n[0-9]*) ;;
+    *) exit 2 ;;
+esac
+test -d "/sys/block/$device"
+dir=/run/gauges-smart
+tmp=$(mktemp "$dir/.$device.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+
+# SMART can return nonzero for a valid health report. Export only telemetry.
+smartctl --json=c --health --attributes --nocheck=standby,3 "/dev/$device" |
+    jq -ce 'select(.smartctl.exit_status != null) | {
+        smartctl: {exit_status: .smartctl.exit_status},
+        smart_status, power_on_time,
+        nvme_smart_health_information_log,
+        ata_smart_attributes: {table: [.ata_smart_attributes.table[]? | {id, when_failed, raw: {value: .raw.value}}]}
+    }' > "$tmp"
+test -s "$tmp"
+chmod 0644 "$tmp"
+mv -f "$tmp" "$dir/$device.json"

@@ -32,11 +32,12 @@ pub struct MetricsCollector {
     power: PowerCollector,
     nvidia: Option<Nvml>,
     storage: StorageCollector,
+    qnap: crate::qnap::BayCollector,
     smart_health: SmartHealthCollector,
 }
 
 impl MetricsCollector {
-    pub fn new(config: &ProbeConfig) -> Self {
+    pub fn new(config: &ProbeConfig) -> Result<Self> {
         let nvidia = match Nvml::init() {
             Ok(nvml) => Some(nvml),
             Err(error) => {
@@ -48,8 +49,10 @@ impl MetricsCollector {
                 None
             }
         };
-        Self {
-            system: System::new_all(),
+        let mut system = System::new()?;
+        system.refresh_cpu_all();
+        Ok(Self {
+            system,
             etc_root: config.etc_root.clone(),
             sys_root: config.sys_root.clone(),
             physical_networks_only: config.physical_networks_only,
@@ -60,8 +63,9 @@ impl MetricsCollector {
             power: PowerCollector::default(),
             nvidia,
             storage: StorageCollector::new(config),
+            qnap: crate::qnap::BayCollector::new(config.qnap_bays),
             smart_health: SmartHealthCollector::default(),
-        }
+        })
     }
 
     pub fn identity(&self) -> ProbeIdentity {
@@ -84,7 +88,7 @@ impl MetricsCollector {
         let network_elapsed = now
             .duration_since(self.previous_network_at)
             .max(Duration::from_millis(1));
-        let networks = self.collect_networks(network_elapsed);
+        let networks = self.collect_networks(network_elapsed)?;
         self.previous_network_at = now;
 
         let memory = MemoryMetric {
@@ -101,10 +105,13 @@ impl MetricsCollector {
         }
 
         let captured_at_ms = unix_time_ms()?;
-        let mut storage = self.storage.collect();
-        self.smart_health
-            .collect(&mut storage, &self.sys_root, captured_at_ms);
+        let mut storage = self.storage.collect()?;
+        let mut drive_smart =
+            self.smart_health
+                .collect(&mut storage, &self.sys_root, captured_at_ms);
 
+        let mut drive_temperatures = drive_temperature::collect(&self.sys_root);
+        drive_smart.extend(self.qnap.collect(captured_at_ms, &mut drive_temperatures));
         Ok(MetricSample {
             sample_id: Uuid::new_v4().to_string(),
             captured_at_ms,
@@ -114,18 +121,20 @@ impl MetricsCollector {
             },
             memory,
             storage,
-            drive_temperatures: drive_temperature::collect(&self.sys_root),
+            drive_temperatures,
+            drive_smart,
             networks,
             gpus,
             power_watts: self.power.read_watts(&self.sys_root),
-            uptime_seconds: System::uptime(),
+            uptime_seconds: System::uptime()?,
         })
     }
 
-    fn collect_networks(&mut self, elapsed: Duration) -> Vec<NetworkMetric> {
-        let networks = Networks::new_with_refreshed_list();
+    fn collect_networks(&mut self, elapsed: Duration) -> Result<Vec<NetworkMetric>> {
+        let networks = Networks::new_with_refreshed_list()?;
         let mut result = Vec::new();
         for (name, data) in &networks {
+            let Some(name) = name.to_str() else { continue };
             if !self.should_collect_network(name) {
                 continue;
             }
@@ -152,7 +161,7 @@ impl MetricsCollector {
             });
         }
         result.sort_by(|left, right| left.interface.cmp(&right.interface));
-        result
+        Ok(result)
     }
 
     fn should_collect_network(&self, name: &str) -> bool {
@@ -177,10 +186,10 @@ pub fn probe_identity(
 ) -> ProbeIdentity {
     let (distro, distro_version) = distro_identity(etc_root);
     ProbeIdentity {
-        hostname: System::host_name().unwrap_or_else(|| "unknown".into()),
+        hostname: System::host_name().unwrap_or_else(|_| "unknown".into()),
         distro,
         distro_version,
-        kernel_version: System::kernel_version().unwrap_or_else(|| "unknown".into()),
+        kernel_version: System::kernel_version().unwrap_or_else(|_| "unknown".into()),
         ip_address: local_ip_address::local_ip().ok().map(|ip| ip.to_string()),
         cpu_model,
         gpu_types,
@@ -248,7 +257,7 @@ fn gpu_type_names(gpus: &[GpuMetric]) -> Vec<String> {
 }
 
 fn cpu_temperature() -> Option<f32> {
-    let components = Components::new_with_refreshed_list();
+    let components = Components::new_with_refreshed_list().ok()?;
     let preferred = components
         .iter()
         .filter(|component| {

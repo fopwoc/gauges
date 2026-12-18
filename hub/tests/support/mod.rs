@@ -71,8 +71,10 @@ pub fn test_sample(id: &str, captured_at_ms: i64) -> MetricSample {
                 }),
             },
             device: "sda".into(),
+            raid: None,
             file_systems: vec!["ext4".into()],
         }],
+        drive_smart: Vec::new(),
         drive_temperatures: Vec::new(),
         networks: vec![NetworkMetric {
             interface: "eth0".into(),

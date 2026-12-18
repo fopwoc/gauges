@@ -12,10 +12,11 @@
     formatRate,
     formatTemperature,
     relativeTime,
+    storageWarning,
     summarizeStorage,
     usagePercent
-  } from '$lib/metrics';
-  import type { DeviceHistoryState, DeviceSummary } from '$lib/types';
+  } from '#lib/metrics.ts';
+  import type { DeviceHistoryState, DeviceSummary } from '#lib/types.ts';
 
   const EXPANSION_DURATION_MS = 420;
 
@@ -46,6 +47,7 @@
   let networkTransmit = $derived(
     latest?.networks.reduce((sum, network) => sum + network.transmittedBytesPerSecond, 0) ?? 0
   );
+  let warning = $derived(latest && storageWarning(latest));
   let storage = $derived(summarizeStorage(latest?.storage ?? []));
   let gpuUsage = $derived.by(() => {
     const values = (latest?.gpus ?? [])
@@ -168,6 +170,7 @@
       </div>
 
       <div class="live-details">
+        {#if warning}<strong class="storage-warning" role="status">{warning}</strong>{/if}
         {#if storage}
           <CapacityBar
             label="Storage"
@@ -280,6 +283,7 @@
   .expanded-clip { min-height: 0; overflow: hidden; }
   .history-loading { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-sm); padding: var(--space-lg) var(--space-md) var(--space-md); border-top: var(--rule-hairline) solid var(--color-rule); }
   .history-loading i { height: 16.5rem; border-radius: var(--radius-control); background: linear-gradient(100deg, var(--color-paper-2), var(--color-paper-3), var(--color-paper-2)); background-size: 220% 100%; animation: shimmer 1.4s linear infinite; }
+  .storage-warning { color: var(--color-danger); font-size: var(--text-xs); }
   .history-error { display: flex; flex-direction: column; gap: var(--space-xs); padding: var(--space-lg); border-top: var(--rule-hairline) solid var(--color-danger-rule); background: var(--color-danger-surface); color: var(--color-danger-ink); }
   .history-error strong { font-family: var(--font-display); font-size: var(--text-sm); }
   .history-error span { font-size: var(--text-xs); }

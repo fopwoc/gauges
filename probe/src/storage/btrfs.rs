@@ -62,6 +62,7 @@ pub(super) fn collect(
     }
     let label = label.unwrap_or_else(|| fallback_label(snapshots, sys_root, &uuid));
 
+    let members = super::btrfs_health::members(&root);
     StorageMetric::Btrfs {
         common: common_metric(
             format!("btrfs:{uuid}"),
@@ -78,7 +79,9 @@ pub(super) fn collect(
         physical_bytes,
         allocated_bytes: ioctl.as_ref().map(|metrics| metrics.allocated_bytes),
         allocation_used_bytes: ioctl.as_ref().map(|metrics| metrics.used_bytes),
-        device_errors: ioctl.and_then(|metrics| metrics.device_errors),
+        device_errors: super::btrfs_health::sum(&members)
+            .or_else(|| ioctl.and_then(|metrics| metrics.device_errors)),
+        members,
         smart_health: Vec::new(),
     }
 }

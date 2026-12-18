@@ -1,4 +1,6 @@
 <script lang="ts">
+  import BtrfsHealth from './BtrfsHealth.svelte';
+  import DriveSmart from './DriveSmart.svelte';
   import CapacityBar from './CapacityBar.svelte';
   import HistoryChart from './HistoryChart.svelte';
   import {
@@ -8,8 +10,8 @@
     formatTemperature,
     toBitsPerSecond,
     usagePercent
-  } from '$lib/metrics';
-  import type { ChartSeries, DeviceHistoryState, DeviceSummary, StorageMetric } from '$lib/types';
+  } from '#lib/metrics.ts';
+  import type { ChartSeries, DeviceHistoryState, DeviceSummary, StorageMetric } from '#lib/types.ts';
 
   const HOUR_MS = 3_600_000;
   const DAY_MS = 24 * HOUR_MS;
@@ -276,18 +278,23 @@
                 primary={`${formatBytes(storage.usedBytes)} / ${formatBytes(storage.totalBytes)}`}
                 secondary={storageDetails(storage)}
               />
-              {#if storage.kind === 'btrfs' && storage.devices.length > 0}
-                <div class="smart-health" aria-label={`SMART health for ${storage.label}`}>
-                  {#if (storage.smartHealth ?? []).length === 0}
-                    <span>SMART · awaiting probe</span>
-                  {:else}
-                    {#each storage.smartHealth ?? [] as health (health.device)}
-                      <span class:failed={health.status === 'failed'} title={health.checkedAtMs == null ? 'Awaiting first check' : `Checked ${new Date(health.checkedAtMs).toLocaleString()}`}>
-                        SMART {health.device} · {health.status}
-                      </span>
-                    {/each}
+              {#if storage.kind === 'disk' && storage.raid}
+                {@const raid = storage.raid}
+                <div class="smart-health" aria-label={`RAID status for ${storage.label}`}>
+                  <span>{raid.level.toUpperCase()} · {raid.arrayState ?? 'unknown'}</span>
+                  <span class:failed={raid.degraded != null && raid.degraded > 0}>
+                    {raid.raidDisks ?? '—'} slots · {raid.degraded == null ? 'redundancy unknown' : `${raid.degraded} missing`}
+                  </span>
+                  {#if raid.syncAction && raid.syncAction !== 'idle'}
+                    <span>{raid.syncAction}{raid.syncPercent == null ? '' : ` ${formatPercent(raid.syncPercent)}`}</span>
                   {/if}
+                  {#each raid.members as member (member.partition)}
+                    <span class:failed={member.state?.includes('faulty')}>{member.partition} · {member.state ?? 'unknown'}</span>
+                  {/each}
                 </div>
+              {/if}
+              {#if storage.kind === 'btrfs'}
+                <BtrfsHealth pool={storage} />
               {/if}
             </div>
           {/each}
@@ -295,6 +302,9 @@
         {#if latest.storage.some((storage) => storage.kind === 'btrfs')}
           <p class="storage-note">Btrfs errors are persistent filesystem counters for failed I/O and detected corruption. SMART is a separate drive-reported check; passed does not guarantee a healthy drive. Pending awaits the first check, standby was skipped, and unavailable could not be read.</p>
         {/if}
+      {/if}
+      {#if latest.driveSmart?.length}
+        <DriveSmart drives={latest.driveSmart} temperatures={latest.driveTemperatures ?? []} />
       {/if}
       {#if latest.gpus.length > 0}
         <dl class="gpu-list">

@@ -166,6 +166,30 @@ read-only device/library injection. Do not use `privileged`. The current
 collectors are not all root-path aware yet, so mounting `/host` alone is not a
 supported host-monitoring mode.
 
+## Linux md RAID and QNAP
+
+The probe reads the state, member partitions, missing device count and sync
+progress of mounted Linux md devices. The machine card flags degraded arrays.
+Open the machine for member states and progress. A running resync alone does
+not indicate a failed disk.
+
+For the QNAP TS-212P, use the `armv5te-unknown-linux-musleabi` release or run
+`./deploy/qnap/build.sh` from the checkout with Docker. The static binary lands
+in `target/armv5te-unknown-linux-musleabi/release/gauges-probe`.
+Add these settings to the usual probe configuration for a two-bay QTS 4.3 NAS:
+
+```toml
+qnap_bays = 2
+disk_exclude = ["/mnt/ext", "/mnt/HDA_ROOT"]
+```
+
+`QNAP_BAYS` defaults to zero. Set it to the number of bays to poll with
+`/sbin/get_hd_smartinfo`. The probe queries one bay per sample, waiting at
+least five minutes between reads of the same bay. This may wake sleeping
+disks. Temperatures and raw SMART counters follow physical bay numbers
+independently of Linux partition names. The exclusions hide QTS system
+volumes. Update the hub and console together to retain and display the fields.
+
 ## OpenWrt
 
 The probe avoids glibc, OpenSSL, systemd, and shelling out to desktop tools.
@@ -220,17 +244,43 @@ Currently collected:
 - distro, version, kernel, hostname, current local IP, and detected GPU types
   in the handshake data.
 
-For Btrfs member drives, the probe checks `smartctl` overall SMART health at
-most once every 30 minutes per drive and shows passed, failed, standby, or
-unavailable beside the Btrfs device-error total. Standby and unavailable are
-retried after five minutes. It checks one drive per collection cycle, with a
-three-second command timeout, and skips drives in standby when `smartctl` can
-detect that state. The host needs `smartctl` and access to the block devices;
-unsupported or inaccessible devices report unavailable. A passed overall check
-does not rule out other drive problems. Linux `drivetemp` may use a SMART
-temperature attribute internally. Reading it can reset the spin-down timer on
-some drives, so those drives may need a longer collection interval. Missing
-temperature or SMART health never blocks the common metrics pipeline.
+### Btrfs and drive health
+
+The probe reads the missing flag and persistent error counters for each Btrfs
+device ID from `/sys/fs/btrfs/<uuid>/devinfo`. These IDs are local to the pool.
+The first readable total is a baseline. The machine card highlights missing
+members and additional errors observed since startup. A counter reset starts
+a new baseline. Existing read, write, flush, corruption and generation errors
+remain visible in the expanded view. A counter measures events, not files.
+
+For physical Btrfs drives the probe also reads ATA SMART attributes and NVMe
+health logs. It checks at most one disk per sample. Successful reads are
+cached for 30 minutes. Standby and unavailable results retry after five minutes.
+Missing data is never interpreted as a passing check. Direct queries use
+`smartctl --nocheck=standby,3` with a three-second timeout. Reading Linux
+`drivetemp` sensors may still affect disk sleep.
+
+#### Optional SMART reports for unprivileged services
+
+The Btrfs counters work without raw disk access on kernels exposing readable
+sysfs statistics. For SMART on systemd hosts, install `smartmontools` and
+`jq` and use the files in [deploy/smart](deploy/smart) or the GNU probe
+archive. Run the following from the directory containing those files,
+substituting the whole devices to monitor:
+
+```sh
+sudo install -Dm755 gauges-smart /usr/local/libexec/gauges-smart
+sudo install -m644 gauges-smart@.service gauges-smart@.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now gauges-smart@sda.timer gauges-smart@nvme0n1.timer
+```
+
+A short-lived system service writes selected health fields to
+`/run/gauges-smart/<device>.json` every 15 minutes. Its network namespace
+is isolated. The probe reads reports up to 45 minutes old before falling back
+to direct queries. Keep the helper and unit files owned by root. The network
+probe does not need membership in the disk group. Recheck device names after
+hardware changes.
 
 Storage filtering reads Linux mount metadata from `/proc/self/mountinfo` and
 normally requires a matching `/sys/dev/block/<major>:<minor>` entry. Btrfs uses

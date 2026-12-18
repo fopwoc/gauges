@@ -9,6 +9,7 @@ import {
   formatRate,
   mergeSamples,
   relativeTime,
+  storageWarning,
   summarizeStorage,
   valueAtLatestSample,
   wheelDeltaToTimeMs
@@ -134,4 +135,48 @@ describe('metric helpers', () => {
     const complete = mergeSamples(original, replayed, 0);
     expect(findMissingIntervals(complete.map((item) => item.capturedAtMs), 89_000, 10_000, true)).toEqual([]);
   });
+});
+
+test('resync alone is not degradation, and historical errors are distinct from pending sectors', () => {
+  const snapshot = sample('nas', 10);
+  const raid = {
+    level: 'raid1', arrayState: 'active', raidDisks: 2, degraded: 0,
+    syncAction: 'resync', syncPercent: 12, members: []
+  };
+  snapshot.storage.push({
+    kind: 'disk', label: 'md0', id: 'disk:md0', device: 'md0', mountPoints: ['/share/MD0_DATA'],
+    fileSystems: ['ext4'], totalBytes: 100, usedBytes: 30, usagePercent: 30, fullestFilesystem: null, raid
+  });
+  const drive = {
+    device: 'Bay 1', checkedAtMs: 10, flaggedAttributes: [], reallocated: 0,
+    pending: 0, offlineUncorrectable: 0, reportedUncorrectable: 1, crcErrors: 0, powerOnHours: 70946
+  };
+  snapshot.driveSmart = [drive];
+  expect(storageWarning(snapshot)).toBeNull();
+  drive.pending = 1;
+  expect(storageWarning(snapshot)).toBe('Bay 1 · Check SMART');
+  raid.degraded = 1;
+  expect(storageWarning(snapshot)).toBe('md0 · RAID degraded');
+});
+
+test('Btrfs distinguishes lifetime counters, recent errors, missing members and SMART failure', () => {
+  const snapshot = sample('server', 100);
+  const errors = { read: 2292, corruption: 1229, write: 0, flush: 0, generation: 0 };
+  const member = { id: 1, missing: false, errors, newErrors: 0 };
+  const health = { device: 'sda', checkedAtMs: 100, status: 'failed' as const };
+  const drives: typeof health[] = [];
+  snapshot.storage.push({
+    kind: 'btrfs', label: 'bulk', id: 'btrfs:bulk', uuid: 'bulk', devices: ['sda'],
+    totalBytes: 100, usedBytes: 15, logicalBytes: 100, physicalBytes: 100, usagePercent: 15,
+    mountPoints: ['/mnt/bulk'], allocatedBytes: null, allocationUsedBytes: null,
+    dataProfiles: [], metadataProfiles: [], deviceErrors: errors, fullestFilesystem: null,
+    members: [member], smartHealth: drives
+  });
+  expect(storageWarning(snapshot)).toBeNull();
+  member.newErrors = 2;
+  expect(storageWarning(snapshot)).toBe('bulk · Btrfs errors +2 since probe start');
+  drives.push(health);
+  expect(storageWarning(snapshot)).toBe('sda · SMART failed');
+  member.missing = true;
+  expect(storageWarning(snapshot)).toBe('bulk · Missing Btrfs device');
 });

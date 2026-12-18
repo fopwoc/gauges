@@ -1,11 +1,11 @@
-import { mergeSamples } from '$lib/metrics';
+import { mergeSamples } from '#lib/metrics.ts';
 import type {
   DeviceHistoryState,
   DeviceIndexResponse,
   DeviceSummaryState,
   DeviceSummarySyncResponse,
   HistorySyncResponse
-} from '$lib/types';
+} from '#lib/types.ts';
 import { overscanDeviceIds } from './viewport';
 
 const MILLIS_PER_HOUR = 3_600_000;

@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 use super::{
-    CpuMetric, DriveTemperatureMetric, GpuMetric, MemoryMetric, NetworkMetric, StorageMetric,
+    CpuMetric, DriveSmartMetric, DriveTemperatureMetric, GpuMetric, MemoryMetric, NetworkMetric,
+    StorageMetric,
 };
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -14,6 +15,8 @@ pub struct MetricSample {
     pub storage: Vec<StorageMetric>,
     #[serde(default)]
     pub drive_temperatures: Vec<DriveTemperatureMetric>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub drive_smart: Vec<DriveSmartMetric>,
     pub networks: Vec<NetworkMetric>,
     pub gpus: Vec<GpuMetric>,
     pub power_watts: Option<f64>,

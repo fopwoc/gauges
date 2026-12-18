@@ -19,6 +19,7 @@ pub struct ProbeConfig {
     pub network_include: Vec<String>,
     pub network_exclude: Vec<String>,
     pub local_filesystems_only: bool,
+    pub qnap_bays: u8,
     pub disk_include: Vec<String>,
     pub disk_exclude: Vec<String>,
     pub etc_root: PathBuf,
@@ -42,6 +43,7 @@ impl Default for ProbeConfig {
             network_include: Vec::new(),
             network_exclude: Vec::new(),
             local_filesystems_only: true,
+            qnap_bays: 0,
             disk_include: Vec::new(),
             disk_exclude: Vec::new(),
             etc_root: "/etc".into(),
@@ -95,6 +97,7 @@ impl ProbeConfig {
         set_list("NETWORK_INCLUDE", &mut self.network_include);
         set_list("NETWORK_EXCLUDE", &mut self.network_exclude);
         set_bool("LOCAL_FILESYSTEMS_ONLY", &mut self.local_filesystems_only)?;
+        set_number("QNAP_BAYS", &mut self.qnap_bays)?;
         set_list("DISK_INCLUDE", &mut self.disk_include);
         set_list("DISK_EXCLUDE", &mut self.disk_exclude);
         Ok(())

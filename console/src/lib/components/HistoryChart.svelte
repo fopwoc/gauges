@@ -7,8 +7,8 @@
     formatCompactNumber,
     valueAtLatestSample,
     wheelDeltaToTimeMs
-  } from '$lib/metrics';
-  import type { ChartScale, ChartSeries, MissingInterval } from '$lib/types';
+  } from '#lib/metrics.ts';
+  import type { ChartScale, ChartSeries, MissingInterval } from '#lib/types.ts';
 
   const axisTimeFormatter = new Intl.DateTimeFormat(undefined, {
     hour: '2-digit',

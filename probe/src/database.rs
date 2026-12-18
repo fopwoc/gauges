@@ -97,7 +97,7 @@ impl SampleDatabase {
         let expired = {
             let samples = transaction.open_table(SAMPLES)?;
             samples
-                .range::<&[u8]>(..upper.as_slice())?
+                .range(..upper.as_slice())?
                 .map(|entry| {
                     let (key, _) = entry?;
                     let key = key.value().to_vec();

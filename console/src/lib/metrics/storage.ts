@@ -1,4 +1,4 @@
-import type { FilesystemConstraintMetric, StorageMetric } from '../types';
+import type { FilesystemConstraintMetric, MetricSample, StorageMetric } from '../types';
 import { usagePercent } from './format';
 
 export interface StorageSummary {
@@ -32,4 +32,29 @@ export function summarizeStorage(storage: StorageMetric[]): StorageSummary | nul
     fullest,
     fullestFilesystem
   };
+}
+
+export function storageWarning(sample: MetricSample): string | null {
+  for (const pool of sample.storage) {
+    if (pool.kind === 'btrfs') {
+      if (pool.members?.some((member) => member.missing)) return `${pool.label} · Missing Btrfs device`;
+      const failed = pool.smartHealth?.find((drive) => drive.status === 'failed');
+      if (failed) return `${failed.device} · SMART failed`;
+      const added = pool.members?.reduce((sum, member) => sum + member.newErrors, 0) ?? 0;
+      if (added > 0) return `${pool.label} · Btrfs errors +${added.toLocaleString()} since probe start`;
+    }
+    if (pool.kind !== 'disk' || !pool.raid) continue;
+    if ((pool.raid.degraded ?? 0) > 0 || pool.raid.members.some((m) => m.state?.includes('faulty'))) {
+      return `${pool.label} · RAID degraded`;
+    }
+  }
+  for (const drive of sample.driveSmart ?? []) {
+    if (drive.nvme && ((drive.nvme.criticalWarning ?? 0) > 0 || (drive.nvme.mediaErrors ?? 0) > 0 || (drive.nvme.percentageUsed ?? 0) >= 100)) {
+      return `${drive.device} · Check NVMe health`;
+    }
+    if (drive.flaggedAttributes.length || (drive.pending ?? 0) > 0 || (drive.offlineUncorrectable ?? 0) > 0) {
+      return `${drive.device} · Check SMART`;
+    }
+  }
+  return null;
 }

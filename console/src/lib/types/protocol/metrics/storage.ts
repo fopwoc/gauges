@@ -25,6 +25,7 @@ export type DiskStorageMetric = StorageCommon & {
   kind: 'disk';
   device: string;
   fileSystems: string[];
+  raid?: RaidMetric;
 };
 
 export type FilesystemStorageMetric = StorageCommon & {
@@ -58,6 +59,12 @@ export type BtrfsStorageMetric = StorageCommon & {
   allocatedBytes: number | null;
   allocationUsedBytes: number | null;
   deviceErrors: BtrfsDeviceErrorMetric | null;
+  members?: {
+    id: number;
+    missing: boolean | null;
+    errors: BtrfsDeviceErrorMetric | null;
+    newErrors: number;
+  }[];
   smartHealth?: SmartDeviceHealthMetric[];
 };
 
@@ -90,3 +97,31 @@ export type StorageMetric =
   | FilesystemStorageMetric
   | BtrfsStorageMetric
   | UbiStorageMetric;
+
+export interface RaidMetric {
+  level: string;
+  arrayState: string | null;
+  raidDisks: number | null;
+  degraded: number | null;
+  syncAction: string | null;
+  syncPercent: number | null;
+  members: { partition: string; state: string | null }[];
+}
+
+export interface DriveSmartMetric {
+  device: string;
+  checkedAtMs: number | null;
+  nvme?: {
+    criticalWarning: number | null;
+    percentageUsed: number | null;
+    mediaErrors: number | null;
+    availableSpare: number | null;
+  };
+  flaggedAttributes: number[];
+  reallocated: number | null;
+  pending: number | null;
+  offlineUncorrectable: number | null;
+  reportedUncorrectable: number | null;
+  crcErrors: number | null;
+  powerOnHours: number | null;
+}

@@ -90,11 +90,31 @@ pools use logical capacity for the aggregate. `ubi` entries use UBIFS capacity a
 eraseblock state plus backing-MTD ECC and bad-block counters when sysfs exposes
 them. No storage health query resets counters or changes kernel state.
 
-`driveTemperatures` is an optional per-sample list of whole block devices with
+Disk entries may include `raid` for direct Linux md mounts. `level`, `arrayState`,
+`raidDisks`, `degraded` (missing device count), `syncAction`, `syncPercent` (0–100)
+and `members` (partition and state) come from sysfs. Live progress prefers
+`/proc/mdstat` when available. Unknown counters and idle
+progress are null. A resync can run with zero missing devices.
+
+`driveSmart` is an optional list keyed by QNAP bay label or Linux whole-device name. `checkedAtMs` is null
+until a readable sample is available. Missing raw attributes are null. Counters
+are cumulative, including reported errors. `flaggedAttributes` contains IDs with
+a non-OK QTS status or a current SMART threshold failure. NVMe drives include
+an `nvme` object with critical warning bits, lifetime media errors, percentage
+used and available spare. Unknown fields are null. No overall health verdict
+is inferred from individual attributes.
+
+`driveTemperatures` is an optional per-sample list of QNAP bays or whole block devices with
 readable Linux `drivetemp` or NVMe hwmon sensors. Values are degrees Celsius;
 missing sensors are omitted. Btrfs `deviceErrors` sums persistent read, write,
 flush, corruption, and generation mismatch counters across pool members. It is
 filesystem error history, not a SMART health status.
+
+Btrfs `members` optionally lists each filesystem-local device ID, its
+`missing` flag, persistent `errors` and `newErrors` observed since the first
+readable sample or counter reset. A missing sysfs field stays unknown. The
+pool-level `deviceErrors` uses the full set of readable counters or falls back
+to the existing ioctl summary.
 
 Btrfs entries may also include `smartHealth`, a per-whole-drive list of
 `{device, status, checkedAtMs}`. Status is `pending`, `passed`, `failed`,

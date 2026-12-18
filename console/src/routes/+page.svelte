@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { Tween, prefersReducedMotion } from 'svelte/motion';
-  import DeviceCard from '$lib/components/DeviceCard.svelte';
-  import MachineCardSkeleton from '$lib/components/MachineCardSkeleton.svelte';
-  import { FleetSync } from '$lib/fleet/FleetSync.svelte';
+  import DeviceCard from '#lib/components/DeviceCard.svelte';
+  import MachineCardSkeleton from '#lib/components/MachineCardSkeleton.svelte';
+  import { FleetSync } from '#lib/fleet/FleetSync.svelte.ts';
 
   const query = new URLSearchParams(window.location.search);
   const forceExpanded = query.get('view') === 'expanded';

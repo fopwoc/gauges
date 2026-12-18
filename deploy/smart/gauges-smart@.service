@@ -1,0 +1,15 @@
+[Unit]
+Description=Read SMART counters for %I
+ConditionPathExists=/sys/block/%i
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/gauges-smart %i
+RuntimeDirectory=gauges-smart
+RuntimeDirectoryPreserve=yes
+TimeoutStartSec=15s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateNetwork=yes
+PrivateTmp=yes

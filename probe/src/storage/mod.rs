@@ -1,5 +1,7 @@
 pub(crate) mod block;
 mod btrfs;
+mod btrfs_health;
+mod mdraid;
 mod mounts;
 mod ubi;
 
@@ -22,8 +24,9 @@ pub(crate) struct StorageCollector {
     include: HashSet<PathBuf>,
     exclude: HashSet<PathBuf>,
     sys_root: PathBuf,
-    mountinfo_path: PathBuf,
+    proc_root: PathBuf,
     mountinfo_warning_reported: bool,
+    btrfs_health: btrfs_health::ErrorTracker,
 }
 
 impl StorageCollector {
@@ -33,26 +36,27 @@ impl StorageCollector {
             include: config.disk_include.iter().map(PathBuf::from).collect(),
             exclude: config.disk_exclude.iter().map(PathBuf::from).collect(),
             sys_root: config.sys_root.clone(),
-            mountinfo_path: config.proc_root.join("self/mountinfo"),
+            proc_root: config.proc_root.clone(),
             mountinfo_warning_reported: false,
+            btrfs_health: btrfs_health::ErrorTracker::default(),
         }
     }
 
-    pub(crate) fn collect(&mut self) -> Vec<StorageMetric> {
-        let mounts = load_mountinfo(&self.mountinfo_path);
+    pub(crate) fn collect(&mut self) -> anyhow::Result<Vec<StorageMetric>> {
+        let mounts = load_mountinfo(&self.proc_root.join("self/mountinfo"));
         if let Err(error) = &mounts
             && self.local_filesystems_only
             && !self.mountinfo_warning_reported
         {
             warn!(
-                path = %self.mountinfo_path.display(),
+                path = %self.proc_root.join("self/mountinfo").display(),
                 %error,
                 "cannot classify local storage; only explicit includes will be reported"
             );
             self.mountinfo_warning_reported = true;
         }
 
-        let snapshots = Disks::new_with_refreshed_list()
+        let snapshots = Disks::new_with_refreshed_list()?
             .iter()
             .map(|disk| FilesystemSnapshot {
                 device: disk.name().to_string_lossy().into_owned(),
@@ -70,7 +74,9 @@ impl StorageCollector {
             .filter(|snapshot| self.should_collect(snapshot))
             .collect::<Vec<_>>();
 
-        collect_storage(&snapshots, &self.sys_root)
+        let mut storage = collect_storage(&snapshots, &self.sys_root, &self.proc_root);
+        self.btrfs_health.observe(&mut storage);
+        Ok(storage)
     }
 
     fn should_collect(&self, snapshot: &FilesystemSnapshot) -> bool {
@@ -134,7 +140,11 @@ enum FilesystemKey {
     Snapshot(String, u64),
 }
 
-fn collect_storage(snapshots: &[FilesystemSnapshot], sys_root: &Path) -> Vec<StorageMetric> {
+fn collect_storage(
+    snapshots: &[FilesystemSnapshot],
+    sys_root: &Path,
+    proc_root: &Path,
+) -> Vec<StorageMetric> {
     let mut btrfs_groups = BTreeMap::<String, Vec<&FilesystemSnapshot>>::new();
     let mut ubi_groups = BTreeMap::<String, Vec<&FilesystemSnapshot>>::new();
     let mut disk_groups = BTreeMap::<String, Vec<&FilesystemSnapshot>>::new();
@@ -176,7 +186,7 @@ fn collect_storage(snapshots: &[FilesystemSnapshot], sys_root: &Path) -> Vec<Sto
     storage.extend(
         disk_groups
             .into_iter()
-            .map(|(device, snapshots)| collect_disk(device, &snapshots, sys_root)),
+            .map(|(device, snapshots)| collect_disk(device, &snapshots, sys_root, proc_root)),
     );
     storage.extend(filesystem_fallbacks.into_iter().map(collect_filesystem));
     storage.sort_by(|left, right| left.common().label.cmp(&right.common().label));
@@ -206,6 +216,7 @@ fn collect_disk(
     device: String,
     snapshots: &[&FilesystemSnapshot],
     sys_root: &Path,
+    proc_root: &Path,
 ) -> StorageMetric {
     let unique = unique_filesystems(snapshots);
     let fallback_total = unique.iter().map(|snapshot| snapshot.total_bytes).sum();
@@ -230,6 +241,7 @@ fn collect_disk(
             total_bytes,
             used_bytes,
         ),
+        raid: mdraid::collect(sys_root, proc_root, &device),
         device,
         file_systems,
     }
@@ -328,13 +340,14 @@ mod tests {
             fixture.snapshot("/dev/nvme0n1p3", "/var", "xfs", 700, 70, (259, 3)),
         ];
 
-        let result = collect_storage(&snapshots, fixture.path());
+        let result = collect_storage(&snapshots, fixture.path(), fixture.path());
 
         assert_eq!(result.len(), 1);
         let StorageMetric::Disk {
             common,
             device,
             file_systems,
+            ..
         } = &result[0]
         else {
             panic!("expected disk metric");
@@ -361,7 +374,7 @@ mod tests {
             fixture.snapshot("/dev/sdb", "/mnt/data/home", "btrfs", 1_000, 400, (0, 120)),
         ];
 
-        let result = collect_storage(&snapshots, fixture.path());
+        let result = collect_storage(&snapshots, fixture.path(), fixture.path());
 
         let StorageMetric::Btrfs {
             common,
@@ -388,7 +401,7 @@ mod tests {
         fixture.btrfs("root-uuid", "", &["nvme0n1p2"], "single");
         let snapshots = vec![fixture.snapshot("/dev/nvme0n1p2", "/", "btrfs", 900, 600, (0, 33))];
 
-        let result = collect_storage(&snapshots, fixture.path());
+        let result = collect_storage(&snapshots, fixture.path(), fixture.path());
 
         let StorageMetric::Btrfs {
             common,
@@ -411,7 +424,7 @@ mod tests {
         let snapshots =
             vec![fixture.snapshot("ubi0:rootfs_data", "/overlay", "ubifs", 100, 20, (0, 20))];
 
-        let result = collect_storage(&snapshots, fixture.path());
+        let result = collect_storage(&snapshots, fixture.path(), fixture.path());
 
         let StorageMetric::Ubi {
             common,

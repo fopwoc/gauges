@@ -2,7 +2,7 @@ mod support;
 
 use gauges_hub::HubDatabase;
 use gauges_shared::MILLIS_PER_HOUR;
-use redb::{Database, ReadableDatabase, TableDefinition};
+use redb::{Database, ReadableDatabase, ReadableTable, TableDefinition};
 use support::{test_identity, test_sample};
 
 #[test]

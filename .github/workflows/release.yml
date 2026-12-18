@@ -44,9 +44,10 @@ jobs:
           - x86_64-unknown-linux-musl
           - aarch64-unknown-linux-musl
           - armv7-unknown-linux-musleabihf
+          - armv5te-unknown-linux-musleabi
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.98.0
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
@@ -58,7 +59,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends clang libclang-dev linux-libc-dev
       - name: Install cross
-        if: matrix.target != 'x86_64-unknown-linux-gnu'
+        if: matrix.target != 'x86_64-unknown-linux-gnu' && matrix.target != 'armv5te-unknown-linux-musleabi'
         run: cargo install cross --locked --version 0.2.5
       - name: Build and package probe
         shell: bash
@@ -68,6 +69,8 @@ jobs:
         run: |
           if [[ "$TARGET" == "x86_64-unknown-linux-gnu" ]]; then
             cargo build --locked --release -p gauges-probe --target "$TARGET"
+          elif [[ "$TARGET" == "armv5te-unknown-linux-musleabi" ]]; then
+            ./deploy/qnap/build.sh
           else
             cross build --locked --release -p gauges-probe --target "$TARGET"
           fi
@@ -77,6 +80,9 @@ jobs:
           install -Dm644 probe/probe.example.toml "${package}/probe.example.toml"
           install -Dm644 deploy/gauges-probe.service "${package}/gauges-probe.service"
           install -Dm755 deploy/openwrt/gauges-probe.init "${package}/gauges-probe.init"
+          if [[ "$TARGET" == *-linux-gnu ]]; then
+            cp -R deploy/smart "$package/"
+          fi
           install -Dm644 LICENSE "${package}/LICENSE"
           install -Dm644 COPYRIGHT "${package}/COPYRIGHT"
           install -Dm644 AI_USAGE.md "${package}/AI_USAGE.md"

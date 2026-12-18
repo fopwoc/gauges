@@ -51,7 +51,7 @@ async fn run() -> Result<()> {
     let upload_database = database.clone();
     let client = HubClient::new(&config)?;
     info!("hub client initialized");
-    let mut collector = MetricsCollector::new(&config);
+    let mut collector = MetricsCollector::new(&config)?;
     let identity = collector.identity();
     let upload_identity = UploadIdentity::from(&identity);
     info!(

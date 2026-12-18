@@ -32,3 +32,6 @@ disk_exclude = []
 etc_root = "/etc"
 sys_root = "/sys"
 proc_root = "/proc"
+
+# Opt in only on QTS with /sbin/get_hd_smartinfo. Polling may wake sleeping disks.
+# qnap_bays = 2

@@ -32,6 +32,10 @@ The Vite development server proxies `/api` and `/health` to
 `http://127.0.0.1:8080`. Set `DEV_HUB_URL` to use another development
 Hub.
 
+Use Bun for package management and tests. Keep Node.js on PATH for the
+TypeScript 7 compiler API used by SvelteKit. The production container only
+serves static assets.
+
 Useful checks:
 
 ```sh

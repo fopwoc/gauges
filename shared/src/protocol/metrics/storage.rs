@@ -41,6 +41,8 @@ pub enum StorageMetric {
         common: StorageCommon,
         device: String,
         file_systems: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        raid: Option<RaidMetric>,
     },
     Filesystem {
         #[serde(flatten)]
@@ -60,6 +62,8 @@ pub enum StorageMetric {
         allocated_bytes: Option<u64>,
         allocation_used_bytes: Option<u64>,
         device_errors: Option<BtrfsDeviceErrorMetric>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        members: Vec<BtrfsMember>,
         #[serde(default)]
         smart_health: Vec<SmartDeviceHealthMetric>,
     },
@@ -120,6 +124,15 @@ pub enum SmartHealthStatus {
     Unavailable,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BtrfsMember {
+    pub id: u64,
+    pub missing: Option<bool>,
+    pub errors: Option<BtrfsDeviceErrorMetric>,
+    pub new_errors: u64,
+}
+
 impl BtrfsDeviceErrorMetric {
     pub fn total(&self) -> u64 {
         self.read
@@ -140,6 +153,50 @@ pub struct MtdHealthMetric {
     pub bitflip_threshold: Option<u64>,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RaidMetric {
+    pub level: String,
+    pub array_state: Option<String>,
+    pub raid_disks: Option<u64>,
+    pub degraded: Option<u64>,
+    pub sync_action: Option<String>,
+    pub sync_percent: Option<f32>,
+    pub members: Vec<RaidMember>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RaidMember {
+    pub partition: String,
+    pub state: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DriveSmartMetric {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nvme: Option<NvmeHealth>,
+    pub flagged_attributes: Vec<u16>,
+    pub device: String,
+    pub checked_at_ms: Option<i64>,
+    pub reallocated: Option<u64>,
+    pub pending: Option<u64>,
+    pub offline_uncorrectable: Option<u64>,
+    pub reported_uncorrectable: Option<u64>,
+    pub crc_errors: Option<u64>,
+    pub power_on_hours: Option<u64>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct NvmeHealth {
+    pub critical_warning: Option<u64>,
+    pub percentage_used: Option<u64>,
+    pub media_errors: Option<u64>,
+    pub available_spare: Option<u64>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,6 +214,7 @@ mod tests {
                 fullest_filesystem: None,
             },
             device: "sda".into(),
+            raid: None,
             file_systems: vec!["ext4".into()],
         };
 
