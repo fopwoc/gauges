@@ -1,0 +1,88 @@
+#!/bin/sh
+# QTS legacy two-bay RAID1. Run once a night from the admin crontab.
+set -eu
+umask 077
+PATH=/bin:/usr/bin:/sbin:/usr/sbin
+cd /etc/config/gauges
+
+case ${1:-run} in
+    run|--check) mode=${1:-run} ;;
+    *) exit 2 ;;
+esac
+
+log() {
+    echo "$*"
+    if [ "$mode" = run ]; then logger -t gauges-smart "$*"; fi
+}
+
+skip() {
+    log "Deferred: $*"
+    exit 0
+}
+
+# A failed or partial read of sysfs must never authorize a test.
+ready() {
+    [ "$(cat /sys/block/md0/md/level)" = raid1 ] &&
+    [ "$(cat /sys/block/md0/md/raid_disks)" = 2 ] || return 1
+    for md in /sys/block/md*/md; do
+        [ "$(cat "$md/degraded")" = 0 ] &&
+        [ "$(cat "$md/sync_action")" = idle ] || return 1
+    done
+    pidof qsmartd >/dev/null
+}
+
+if [ "$mode" = run ]; then
+    mkdir /var/lock/gauges-smart || skip "another invocation or stale lock"
+    trap 'rmdir /var/lock/gauges-smart' EXIT
+fi
+ready || skip "RAID busy, degraded or unavailable, or qsmartd offline"
+for bay in 1 2; do
+    report=$(/sbin/get_hd_smartinfo -d "$bay") || skip "bay $bay unavailable"
+    echo "$report" | awk '
+        $1 == 194 && $3 ~ /^[0-9]+$/ && $3 > 0 && $3 < 50 { cool=1 }
+        $1 == 197 && $3 == "0" { pending_ok=1 }
+        $1 == 198 && $3 == "0" { offline_ok=1 }
+        END { exit !(cool && pending_ok && offline_ok) }
+    ' || skip "bay $bay hot, unreadable or has suspect sectors"
+done
+
+day=$(( $(date +%s) / 86400 ))
+[ "$day" -gt 20000 ] || skip "clock not synced"
+for state in smart-bay-1 smart-bay-2; do
+    if [ -f "$state" ]; then
+        read -r previous _ < "$state"
+        [ "$previous" -lt "$day" ] || skip "already requested today or clock moved backwards"
+    fi
+done
+for bay in 1 2; do
+    last=0
+    full=0
+    state=smart-bay-$bay
+    if [ -f "$state" ]; then
+        read -r last full < "$state"
+        case "$last:$full" in
+            *[!0-9:]*|:*|*:|*:*:*) exit 1 ;;
+        esac
+    fi
+    # A full test replaces that week's short test. Never request both bays in one night.
+    if [ $((day - last)) -lt 7 ]; then continue; fi
+    kind=short
+    if [ $((day - full)) -ge 28 ]; then
+        kind=extend
+        full=$day
+    fi
+    if [ "$mode" = --check ]; then
+        log "Due: bay $bay $kind"
+        exit 0
+    fi
+    ready || skip "RAID or qsmartd changed"
+    if ! /sbin/qsmart -t "$kind" -d "$bay"; then
+        log "Failed to request $kind on bay $bay"
+        exit 1
+    fi
+    echo "$day $full" > "$state.new"
+    mv "$state.new" "$state"
+    log "Requested $kind on bay $bay"
+    exit 0
+done
+if [ "$mode" = --check ]; then log "No tests due"; fi
